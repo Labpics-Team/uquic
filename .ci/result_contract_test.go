@@ -125,7 +125,7 @@ func TestYAMLReusePreservesValueChecks(t *testing.T) {
 		}
 		return changed
 	}
-	raw = replace(raw, `name: "Go Build"`, `name: &title "Go Build"`)
+	raw = replace(raw, "name: ", "name: &title ")
 	raw = replace(raw, "    - name: Build", "    - name: *title")
 	files["go_build.yml"] = []byte(raw)
 	if err := validate(files); err != nil {
