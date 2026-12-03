@@ -20,6 +20,7 @@ defaults:
 
 jobs:
   build:
+    name: Protocol and transport behavior (Go ${{ matrix.go }})
     strategy:
       fail-fast: false
       matrix:
@@ -37,7 +38,7 @@ jobs:
 
       - name: Verify Chrome QUIC handshake completion
         run: go test -count=1 -timeout 45s -run TestChrome146_DifferentialAgainstRealChrome -v .
-      - name: Run unit tests
+      - name: Verify native package behavior
         env:
           TIMESCALE_FACTOR: 10
         run: go run github.com/onsi/ginkgo/v2/ginkgo -r -v -cover -randomize-all -randomize-suites -trace -skip-package integrationtests

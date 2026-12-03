@@ -27,6 +27,7 @@ defaults:
 
 jobs:
   build:
+    name: Source · Build compatibility
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +47,7 @@ jobs:
       run: go build -v ./...
 
   contract:
+    name: Delivery · Verification contract
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -59,6 +61,7 @@ jobs:
       - run: go test -count=1 ./.ci
 
   security:
+    name: Source · Security and supply chain
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -118,6 +121,7 @@ jobs:
           PY
 
   govulncheck:
+    name: Source · Reachable vulnerabilities
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -135,9 +139,11 @@ jobs:
           (cd integrationtests/gomodvendor && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...)
 
   ginkgo:
+    name: QUIC · Protocol and transport behavior
     uses: ./.github/workflows/ginkgo_test.yml
 
   integration:
+    name: QUIC · Native interoperability
     uses: ./.github/workflows/integration.yml
 
   gate:
