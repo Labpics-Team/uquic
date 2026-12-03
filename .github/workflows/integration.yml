@@ -1,4 +1,4 @@
-name: Integration
+name: Transport compatibility
 
 on:
   workflow_call:
@@ -132,7 +132,7 @@ jobs:
       QUIC_CI_32BIT: ${{ matrix.use32bit }}
       QUIC_CI_MODE: ${{ matrix.mode }}
       QUIC_CI_VERSION: ${{ matrix.version }}
-    name: "Протокольные сценарии (${{ matrix.os }}, Go ${{ matrix.go }}, ${{ matrix.mode }}${{ matrix.race && ', race' || '' }}${{ matrix.use32bit && ', 32-bit' || '' }})"
+    name: "Packet exchange and fallback (${{ matrix.os }}, Go ${{ matrix.go }}, ${{ matrix.mode == 'gso' && 'GSO disabled' || matrix.mode == 'ecn' && 'ECN disabled' || matrix.mode }}${{ matrix.race && ', race' || '' }}${{ matrix.use32bit && ', 32-bit' || '' }})"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -175,7 +175,7 @@ jobs:
       TIMESCALE_FACTOR: 3
       QUIC_CI_RACE: ${{ matrix.race }}
       QUIC_CI_32BIT: ${{ matrix.use32bit }}
-    name: "Вспомогательные сценарии (${{ matrix.os }}, Go ${{ matrix.go }}${{ matrix.race && ', race' || '' }}${{ matrix.use32bit && ', 32-bit' || '' }})"
+    name: "Tools and version negotiation (${{ matrix.os }}, Go ${{ matrix.go }}${{ matrix.race && ', race' || '' }}${{ matrix.use32bit && ', 32-bit' || '' }})"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -216,7 +216,7 @@ jobs:
       TIMESCALE_FACTOR: 3
       QUIC_CI_RACE: ${{ matrix.race }}
       QUIC_CI_32BIT: ${{ matrix.use32bit }}
-    name: "Производительность (${{ matrix.os }}, Go ${{ matrix.go }}${{ matrix.use32bit && ', 32-bit' || '' }})"
+    name: "Transport performance (${{ matrix.os }}, Go ${{ matrix.go }}${{ matrix.use32bit && ', 32-bit' || '' }})"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -246,7 +246,7 @@ jobs:
       TIMESCALE_FACTOR: 3
       QUIC_CI_RACE: false
       QUIC_CI_32BIT: false
-    name: "macOS (Go ${{ matrix.go }})"
+    name: "Build and protocol behavior (macOS, Go ${{ matrix.go }})"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -283,7 +283,7 @@ jobs:
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
         run: bash ci/run-native-tests.sh benchmarks
   gate:
-    name: Интеграционные проверки
+    name: Compatibility results
     needs: [integration, ancillary, benchmarks, macos]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

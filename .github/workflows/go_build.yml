@@ -1,4 +1,4 @@
-name: "Go Build"
+name: CI
 
 on:
   pull_request:
@@ -27,6 +27,7 @@ defaults:
 
 jobs:
   build:
+    name: Source · Build compatibility
     strategy:
       fail-fast: false
       matrix:
@@ -46,6 +47,7 @@ jobs:
       run: go build -v ./...
 
   contract:
+    name: Delivery · Verification contract
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -59,6 +61,7 @@ jobs:
       - run: go test -count=1 ./.ci
 
   security:
+    name: Source · Security and supply chain
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -70,15 +73,16 @@ jobs:
           set -euo pipefail
           # trivy читает переменные TRIVY_* как флаги: охват проверки задаёт только этот шаг.
           unset "${!TRIVY_@}"
-          # Trivy 0.74.0 Linux amd64: immutable asset and reviewed bytes.
-          asset=514339431
+          # Trivy release bytes are pinned by the reviewed checksum; use the
+          # public download URL rather than the anonymous REST API quota.
+          version=0.74.0
           sum=2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a
           dir="$RUNNER_TEMP/trivy"
           mkdir -p "$dir"
           curl -q -fsSL --proto '=https' --proto-redir '=https' \
             --connect-timeout 15 --max-time 120 --retry 3 --retry-all-errors \
-            -H 'Accept: application/octet-stream' -o "$dir/trivy.tgz" \
-            "https://api.github.com/repos/aquasecurity/trivy/releases/assets/$asset"
+            -o "$dir/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v$version/trivy_${version}_Linux-64bit.tar.gz"
           echo "$sum  $dir/trivy.tgz" | sha256sum -c -
           tar -xzf "$dir/trivy.tgz" -C "$dir" trivy
           # Only the exact tracked test key may use the private-key exception.
@@ -118,6 +122,7 @@ jobs:
           PY
 
   govulncheck:
+    name: Source · Reachable vulnerabilities
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -135,9 +140,11 @@ jobs:
           (cd integrationtests/gomodvendor && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...)
 
   ginkgo:
+    name: Transport · Protocol invariants
     uses: ./.github/workflows/ginkgo_test.yml
 
   integration:
+    name: Transport · End-to-end compatibility
     uses: ./.github/workflows/integration.yml
 
   gate:
