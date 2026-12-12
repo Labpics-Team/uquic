@@ -213,10 +213,7 @@ func probeNativeScenario(t *testing.T, bash, repository string, scenario nativeS
 }
 
 func TestNativeMatrixArgumentsAndEnvironment(t *testing.T) {
-	workflow, err := parse(workflows(t)["integration.yml"])
-	if err != nil {
-		t.Fatal(err)
-	}
+	workflow := readWorkflow(t)
 	bash, err := gateBash()
 	if err != nil {
 		t.Fatal(err)
@@ -273,10 +270,7 @@ func TestNativeMatrixArgumentsAndEnvironment(t *testing.T) {
 }
 
 func TestMacOSInvocationProbeRejectsHiddenFailureAndRepeatedWork(t *testing.T) {
-	workflow, err := parse(workflows(t)["integration.yml"])
-	if err != nil {
-		t.Fatal(err)
-	}
+	workflow := readWorkflow(t)
 	scenarios, err := macOSScenarios(workflowJobs(workflow)["macos"].(map[string]any))
 	if err != nil {
 		t.Fatal(err)
@@ -340,20 +334,18 @@ func TestBuildUnitAndVulnerabilityCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ file, job, prefix, suite string }{
-		{"go_build.yml", "build", "go build ", "build"},
-		{"integration.yml", "macos", "go build ", "build"},
-		{"go_build.yml", "contract", "go test ", "contract"},
-		{"ginkgo_test.yml", "build", "go test ", "chrome"},
-		{"ginkgo_test.yml", "build", "go run ", "ginkgo"},
-		{"go_build.yml", "govulncheck", "go run ", "govulncheck"},
+	workflow := readWorkflow(t)
+	jobs := workflowJobs(workflow)
+	for _, tc := range []struct{ job, prefix, suite string }{
+		{"build", "go build ", "build"},
+		{"macos", "go build ", "build"},
+		{"contract", "go test ", "contract"},
+		{"ginkgo", "go test ", "chrome"},
+		{"ginkgo", "go run ", "ginkgo"},
+		{"govulncheck", "go run ", "govulncheck"},
 	} {
 		t.Run(tc.suite, func(t *testing.T) {
-			workflow, err := parse(workflows(t)[tc.file])
-			if err != nil {
-				t.Fatal(err)
-			}
-			job := workflowJobs(workflow)[tc.job].(map[string]any)
+			job := jobs[tc.job].(map[string]any)
 			var selected map[string]any
 			for _, raw := range workflowSteps(job) {
 				step := raw.(map[string]any)

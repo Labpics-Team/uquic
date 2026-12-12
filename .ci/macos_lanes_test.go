@@ -4,10 +4,9 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 type nativeScenario struct {
@@ -168,11 +167,7 @@ func TestMacOSLanesRejectMissingOrWeakenedWork(t *testing.T) {
 		"wrong target", "shorter timing", "missing result",
 	} {
 		t.Run(mutation, func(t *testing.T) {
-			files := workflows(t)
-			workflow, err := parse(files["integration.yml"])
-			if err != nil {
-				t.Fatal(err)
-			}
+			workflow := readWorkflow(t)
 			job := workflowJobs(workflow)["macos"].(map[string]any)
 			strategy := job["strategy"].(map[string]any)
 			matrix := strategy["matrix"].(map[string]any)
@@ -236,13 +231,10 @@ func TestMacOSLanesRejectMissingOrWeakenedWork(t *testing.T) {
 			case "shorter timing":
 				job["env"].(map[string]any)["TIMESCALE_FACTOR"] = 1
 			case "missing result":
-				workflowJobs(workflow)["gate"].(map[string]any)["needs"] = []any{"integration", "ancillary", "benchmarks"}
+				gate := workflowJobs(workflow)["gate"].(map[string]any)
+				gate["needs"] = slices.DeleteFunc(gate["needs"].([]any), func(id any) bool { return id == "macos" })
 			}
-			files["integration.yml"], err = yaml.Marshal(workflow)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if validate(files) == nil {
+			if validate(workflow) == nil {
 				t.Fatal("macOS coverage or native failure semantics were lost")
 			}
 		})
@@ -250,11 +242,7 @@ func TestMacOSLanesRejectMissingOrWeakenedWork(t *testing.T) {
 }
 
 func TestMacOSPreparationIdentityCanChange(t *testing.T) {
-	files := workflows(t)
-	workflow, err := parse(files["integration.yml"])
-	if err != nil {
-		t.Fatal(err)
-	}
+	workflow := readWorkflow(t)
 	job := workflowJobs(workflow)["macos"].(map[string]any)
 	old, err := macOSCompilerID(job)
 	if err != nil {
@@ -269,11 +257,7 @@ func TestMacOSPreparationIdentityCanChange(t *testing.T) {
 			step["if"] = strings.ReplaceAll(condition, "steps."+old+".", "steps.ready_go.")
 		}
 	}
-	files["integration.yml"], err = yaml.Marshal(workflow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := validate(files); err != nil {
+	if err := validate(workflow); err != nil {
 		t.Fatal(err)
 	}
 }

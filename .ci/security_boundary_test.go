@@ -119,10 +119,7 @@ func scanInvocationProblems(args []string, root, toolDir string) error {
 
 func securityScript(t *testing.T) string {
 	t.Helper()
-	workflow, err := parse(workflows(t)["go_build.yml"])
-	if err != nil {
-		t.Fatal(err)
-	}
+	workflow := readWorkflow(t)
 	for _, raw := range workflowSteps(workflowJobs(workflow)["security"].(map[string]any)) {
 		if script, ok := raw.(map[string]any)["run"].(string); ok && strings.Contains(script, "tar -") {
 			return script

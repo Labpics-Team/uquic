@@ -28,7 +28,9 @@ func BenchmarkHandshake(b *testing.B) {
 		}
 	}()
 
-	tr := &quic.Transport{Conn: newUPDConnLocalhost(b)}
+	// Each dial shares the transport with recently closed connections.
+	// Use 64-bit IDs to make collisions across iterations negligible.
+	tr := &quic.Transport{Conn: newUPDConnLocalhost(b), ConnectionIDLength: 8}
 	defer tr.Close()
 
 	b.ResetTimer()
