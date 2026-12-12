@@ -27,7 +27,7 @@ defaults:
 
 jobs:
   build:
-    name: Source · Build compatibility
+    name: Build compatibility
     strategy:
       fail-fast: false
       matrix:
@@ -47,7 +47,7 @@ jobs:
       run: go build -v ./...
 
   contract:
-    name: Delivery · Verification contract
+    name: CI rules
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -61,7 +61,7 @@ jobs:
       - run: go test -count=1 ./.ci
 
   security:
-    name: Source · Security and supply chain
+    name: Security
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -122,7 +122,7 @@ jobs:
           PY
 
   govulncheck:
-    name: Source · Reachable vulnerabilities
+    name: Reachable vulnerabilities
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -140,11 +140,11 @@ jobs:
           (cd integrationtests/gomodvendor && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...)
 
   ginkgo:
-    name: Transport · Protocol invariants
+    name: QUIC protocol
     uses: ./.github/workflows/ginkgo_test.yml
 
   integration:
-    name: Transport · End-to-end compatibility
+    name: Transport compatibility
     uses: ./.github/workflows/integration.yml
 
   gate:
@@ -154,7 +154,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every native job
+      - name: Require all checks to pass
         shell: bash
         env:
           NEEDS_RESULTS: ${{ join(needs.*.result, ',') }}
