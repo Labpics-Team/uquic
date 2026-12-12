@@ -61,7 +61,7 @@ jobs:
       - run: go test -count=1 ./.ci
 
   security:
-    name: Security
+    name: Dependency and source security
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
