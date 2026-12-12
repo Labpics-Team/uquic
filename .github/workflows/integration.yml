@@ -141,7 +141,7 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
       - run: go version
-      - name: Проверить протокол
+      - name: Check packet exchange
         run: bash ci/run-native-tests.sh self
   ancillary:
     strategy:
@@ -184,9 +184,9 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
       - run: go version
-      - name: Проверить инструменты
+      - name: Check transport tools
         run: bash ci/run-native-tests.sh tools
-      - name: Проверить согласование версии
+      - name: Check version negotiation
         run: bash ci/run-native-tests.sh versionnegotiation
   benchmarks:
     strategy:
@@ -225,7 +225,7 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
       - run: go version
-      - name: Измерить производительность
+      - name: Measure transport performance
         run: bash ci/run-native-tests.sh benchmarks
   # Six short macOS jobs required six scarce arm64 runner allocations. Keep the
   # same build/test cases in two compiler lanes, acquiring at most one VM at once.
@@ -261,25 +261,25 @@ jobs:
         run: go build -v ./...
       # A failed sibling must not skip the other independent cases. Preparation
       # failure and workflow cancellation still stop every dependent command.
-      - name: Проверить протокол v1
+      - name: Check QUIC v1
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
         env:
           QUIC_CI_MODE: v1
           QUIC_CI_VERSION: 1
         run: bash ci/run-native-tests.sh self
-      - name: Проверить протокол v2
+      - name: Check QUIC v2
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
         env:
           QUIC_CI_MODE: v2
           QUIC_CI_VERSION: 2
         run: bash ci/run-native-tests.sh self
-      - name: Проверить инструменты
+      - name: Check transport tools
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
         run: bash ci/run-native-tests.sh tools
-      - name: Проверить согласование версии
+      - name: Check version negotiation
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
         run: bash ci/run-native-tests.sh versionnegotiation
-      - name: Измерить производительность
+      - name: Measure transport performance
         if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
         run: bash ci/run-native-tests.sh benchmarks
   gate:
@@ -289,7 +289,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Проверить все матрицы
+      - name: Require all compatibility checks to pass
         shell: bash
         env:
           NEEDS_RESULTS: ${{ join(needs.*.result, ',') }}
