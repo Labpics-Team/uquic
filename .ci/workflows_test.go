@@ -50,47 +50,75 @@ func parse(raw []byte) (map[string]any, error) {
 	return value, nil
 }
 
-func validate(files map[string][]byte) error { return validateWorkflowProperties(files) }
+const ciPath = "../.github/workflows/go_build.yml"
 
-func workflows(t *testing.T) map[string][]byte {
+func workflowSource(t *testing.T, path string) []byte {
 	t.Helper()
-	files := make(map[string][]byte)
-	entries, err := os.ReadDir("../.github/workflows")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw
+}
+
+func readWorkflow(t *testing.T) map[string]any {
+	t.Helper()
+	root, err := parse(workflowSource(t, ciPath))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func TestNativeWorkflowContract(t *testing.T) {
+	if err := validate(readWorkflow(t)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMergeChecksBelongToRequiredWorkflow(t *testing.T) {
+	dir := filepath.Dir(ciPath)
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, entry := range entries {
-		if !strings.HasSuffix(entry.Name(), ".yml") && !strings.HasSuffix(entry.Name(), ".yaml") {
+		name := entry.Name()
+		if name == filepath.Base(ciPath) || !(strings.HasSuffix(name, ".yml") || strings.HasSuffix(name, ".yaml")) {
 			continue
 		}
-		raw, err := os.ReadFile(filepath.Join("../.github/workflows", entry.Name()))
+		workflow, err := parse(workflowSource(t, filepath.Join(dir, name)))
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", name, err)
 		}
-		files[entry.Name()] = raw
-	}
-	return files
-}
-
-func TestNativeWorkflowContract(t *testing.T) {
-	if err := validate(workflows(t)); err != nil {
-		t.Fatal(err)
+		events, ok := workflow["on"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s: invalid workflow events", name)
+		}
+		for _, event := range []string{"push", "pull_request", "pull_request_target", "merge_group"} {
+			if _, exists := events[event]; exists {
+				t.Errorf("%s: %s checks must affect the required result", name, event)
+			}
+		}
+		for id, raw := range workflowJobs(workflow) {
+			job, _ := raw.(map[string]any)
+			if strings.EqualFold(id, "CI") || job["name"] == "CI" {
+				t.Errorf("%s: required CI context belongs to %s", name, ciPath)
+			}
+		}
 	}
 }
 
 func TestContractIgnoresYAMLFormatting(t *testing.T) {
-	files := workflows(t)
-	for name, raw := range files {
-		value, err := parse(raw)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[name], err = yaml.Marshal(value)
-		if err != nil {
-			t.Fatal(err)
-		}
+	raw, err := yaml.Marshal(readWorkflow(t))
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err := validate(files); err != nil {
+	workflow, err := parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validate(workflow); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -317,10 +345,7 @@ func TestIntegrationUnionRejectsMissingAndRepeatedCases(t *testing.T) {
 	for _, name := range []string{"integration", "ancillary", "benchmarks"} {
 		for _, mutation := range []string{"missing", "duplicate", "unknown row", "extra axis", "timing"} {
 			t.Run(name+"/"+mutation, func(t *testing.T) {
-				workflow, err := parse(workflows(t)["integration.yml"])
-				if err != nil {
-					t.Fatal(err)
-				}
+				workflow := readWorkflow(t)
 				jobs := workflow["jobs"].(map[string]any)
 				if err := validateIntegrationUnion(jobs); err != nil {
 					t.Fatal(err)
