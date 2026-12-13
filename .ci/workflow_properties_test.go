@@ -106,11 +106,8 @@ func sourcePreparation(job map[string]any, independentScenarios bool) error {
 			return err
 		}
 	}
-	if !preservesFailure(job["continue-on-error"]) || !requiredStepAdmission(job["if"]) {
-		return fmt.Errorf("required job may not be disabled or ignored")
-	}
-	if err := readOnlyToken(job["permissions"]); err != nil {
-		return err
+	if !requiredStepAdmission(job["if"]) || len(workflowSteps(job)) == 0 {
+		return fmt.Errorf("required job must execute its checks")
 	}
 	defaults, _ := job["defaults"].(map[string]any)
 	run, _ := defaults["run"].(map[string]any)
@@ -211,11 +208,7 @@ func resultGraph(workflow map[string]any) error {
 	return fmt.Errorf("result must read all actual dependency outcomes")
 }
 
-func validateWorkflowProperties(files map[string][]byte) error {
-	root, err := parse(files["go_build.yml"])
-	if err != nil {
-		return err
-	}
+func validate(root map[string]any) error {
 	on, _ := root["on"].(map[string]any)
 	for _, event := range []string{"pull_request", "merge_group"} {
 		if value, exists := on[event]; !exists || value != nil {
@@ -233,139 +226,98 @@ func validateWorkflowProperties(files map[string][]byte) error {
 	if err := resultGraph(root); err != nil {
 		return err
 	}
-	if workflowJobs(root)["gate"].(map[string]any)["name"] != "CI" {
+	jobs := workflowJobs(root)
+	if jobs["gate"].(map[string]any)["name"] != "CI" {
 		return fmt.Errorf("required CI context must report the complete result")
 	}
-	for _, role := range []string{"build", "contract", "security", "govulncheck"} {
-		if _, ok := workflowJobs(root)[role].(map[string]any); !ok {
-			return fmt.Errorf("%s check missing", role)
-		}
+	if root["permissions"] == nil {
+		return fmt.Errorf("CI must explicitly request a read-only token")
 	}
-	for role, file := range map[string]string{"ginkgo": "ginkgo_test.yml", "integration": "integration.yml"} {
-		caller, _ := workflowJobs(root)[role].(map[string]any)
-		if caller["uses"] != "./.github/workflows/"+file || !requiredStepAdmission(caller["if"]) || !preservesFailure(caller["continue-on-error"]) || caller["with"] != nil {
-			return fmt.Errorf("%s must call the same-commit complete checks", role)
+	if err := readOnlyToken(root["permissions"]); err != nil {
+		return err
+	}
+	defaults, _ := root["defaults"].(map[string]any)
+	run, _ := defaults["run"].(map[string]any)
+	if run["shell"] != "bash" || run["working-directory"] != nil {
+		return fmt.Errorf("native commands must use Bash from the checkout root")
+	}
+	environment, _ := root["env"].(map[string]any)
+	for key, expected := range nativeGoEnvironment {
+		if environment[key] != expected {
+			return fmt.Errorf("native compiler target and scope must not inherit runner %s", key)
 		}
 	}
 	minimum, latest, err := moduleGoVersions()
 	if err != nil {
 		return err
 	}
-	for file, data := range files {
-		workflow, err := parse(data)
-		if err != nil {
-			return fmt.Errorf("%s: %w", file, err)
+	required := []string{"build", "contract", "security", "govulncheck", "ginkgo", "integration", "ancillary", "benchmarks", "macos"}
+	for _, name := range required {
+		if _, ok := jobs[name].(map[string]any); !ok {
+			return fmt.Errorf("%s check missing", name)
 		}
-		if file != "go_build.yml" && file != "ginkgo_test.yml" && file != "integration.yml" {
-			events, ok := workflow["on"].(map[string]any)
-			if !ok {
-				return fmt.Errorf("invalid workflow events")
+	}
+	for name, raw := range jobs {
+		job, _ := raw.(map[string]any)
+		if !preservesFailure(job["continue-on-error"]) {
+			return fmt.Errorf("%s failure may not be ignored", name)
+		}
+		if err := readOnlyToken(job["permissions"]); err != nil {
+			return err
+		}
+		env, _ := job["env"].(map[string]any)
+		for key, expected := range nativeGoEnvironment {
+			if env[key] != nil && env[key] != expected {
+				return fmt.Errorf("%s must preserve declared Go configuration", key)
 			}
-			for _, event := range []string{"push", "pull_request", "pull_request_target", "merge_group"} {
-				if _, exists := events[event]; exists {
-					return fmt.Errorf("merge checks must affect the required result")
-				}
-			}
-			for name, raw := range workflowJobs(workflow) {
-				job := raw.(map[string]any)
-				if strings.EqualFold(name, "CI") || job["name"] == "CI" {
-					return fmt.Errorf("required CI context belongs to go_build.yml")
+		}
+		if name == "gate" {
+			continue
+		}
+		if !slices.Contains(required, name) {
+			for _, raw := range workflowSteps(job) {
+				step := raw.(map[string]any)
+				uses, _ := step["uses"].(string)
+				if !preservesFailure(step["continue-on-error"]) || uses != "" && !strings.HasPrefix(uses, "./") && !immutableAction.MatchString(uses) {
+					return fmt.Errorf("additional checks must preserve failures and immutable actions")
 				}
 			}
 			continue
 		}
-		if workflow["permissions"] == nil {
-			return fmt.Errorf("%s must explicitly request a read-only token", file)
+		if err := sourcePreparation(job, name == "macos"); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
 		}
-		if err := readOnlyToken(workflow["permissions"]); err != nil {
-			return err
-		}
-		defaults, _ := workflow["defaults"].(map[string]any)
-		run, _ := defaults["run"].(map[string]any)
-		if run["shell"] != "bash" || run["working-directory"] != nil {
-			return fmt.Errorf("native commands must use Bash from the checkout root")
-		}
-		environment, _ := workflow["env"].(map[string]any)
-		for key, expected := range nativeGoEnvironment {
-			if environment[key] != expected {
-				return fmt.Errorf("native compiler target and scope must not inherit runner %s", key)
-			}
-		}
-		if file != "go_build.yml" {
-			events, ok := workflow["on"].(map[string]any)
-			if !ok {
-				return fmt.Errorf("invalid workflow admission")
-			}
-			if _, exists := events["workflow_call"]; !exists || len(events) != 1 {
-				return fmt.Errorf("worker must have only same-commit workflow_call admission")
-			}
-		}
-		for name, raw := range workflowJobs(workflow) {
-			job, _ := raw.(map[string]any)
-			if !preservesFailure(job["continue-on-error"]) {
-				return fmt.Errorf("required job failure may not be ignored")
-			}
-			if err := readOnlyToken(job["permissions"]); err != nil {
-				return err
-			}
-			env, _ := job["env"].(map[string]any)
+		for _, raw := range workflowSteps(job) {
+			step := raw.(map[string]any)
+			env, _ := step["env"].(map[string]any)
 			for key, expected := range nativeGoEnvironment {
 				if env[key] != nil && env[key] != expected {
 					return fmt.Errorf("%s must preserve declared Go configuration", key)
 				}
 			}
-			if name == "gate" {
-				continue
-			}
-			if job["uses"] != nil {
-				continue
-			}
-			if name != "build" && name != "contract" && name != "security" && name != "govulncheck" && name != "integration" && name != "ancillary" && name != "benchmarks" && name != "macos" {
-				for _, raw := range workflowSteps(job) {
-					step := raw.(map[string]any)
-					uses, _ := step["uses"].(string)
-					if !preservesFailure(step["continue-on-error"]) || uses != "" && !strings.HasPrefix(uses, "./") && !immutableAction.MatchString(uses) {
-						return fmt.Errorf("additional checks must preserve failures and immutable actions")
-					}
+			uses, _ := step["uses"].(string)
+			if strings.HasPrefix(uses, "actions/setup-go@") {
+				with, _ := step["with"].(map[string]any)
+				expected := "${{ matrix.go }}"
+				if name == "contract" || name == "govulncheck" || name == "security" {
+					expected = latest
 				}
-				continue
-			}
-			if err := sourcePreparation(job, file == "integration.yml" && name == "macos"); err != nil {
-				return fmt.Errorf("%s/%s: %w", file, name, err)
-			}
-			for _, raw := range workflowSteps(job) {
-				step := raw.(map[string]any)
-				env, _ := step["env"].(map[string]any)
-				for key, expected := range nativeGoEnvironment {
-					if env[key] != nil && env[key] != expected {
-						return fmt.Errorf("%s must preserve declared Go configuration", key)
-					}
-				}
-				uses, _ := step["uses"].(string)
-				if strings.HasPrefix(uses, "actions/setup-go@") {
-					with, _ := step["with"].(map[string]any)
-					if name == "build" || file == "integration.yml" {
-						if with["go-version"] != "${{ matrix.go }}" {
-							return fmt.Errorf("matrix must select the checked compiler")
-						}
-					} else if with["go-version"] != latest {
-						return fmt.Errorf("control checks must follow the module's supported Go minor")
-					}
+				if with["go-version"] != expected {
+					return fmt.Errorf("%s must use the selected compiler", name)
 				}
 			}
 		}
 	}
 	// macOS builds are checked together with their compiler lanes below.
-	for file, osValues := range map[string][]string{"go_build.yml": {"ubuntu-latest", "windows-latest"}, "ginkgo_test.yml": nil} {
-		workflow, _ := parse(files[file])
-		job, _ := workflowJobs(workflow)["build"].(map[string]any)
+	for _, name := range []string{"build", "ginkgo"} {
+		job := jobs[name].(map[string]any)
 		strategy, _ := job["strategy"].(map[string]any)
 		matrix, _ := strategy["matrix"].(map[string]any)
 		if strategy["fail-fast"] != false || !slices.Equal(dependencyNames(matrix["go"]), []string{minimum, latest}) {
 			return fmt.Errorf("native checks must cover minimum and current patch compilers")
 		}
-		if osValues != nil {
-			slices.Sort(osValues)
+		if name == "build" {
+			osValues := []string{"ubuntu-latest", "windows-latest"}
 			if !slices.Equal(dependencyNames(matrix["os"]), osValues) || job["runs-on"] != "${{ matrix.os }}" {
 				return fmt.Errorf("build must use every native OS")
 			}
@@ -373,27 +325,16 @@ func validateWorkflowProperties(files map[string][]byte) error {
 			return fmt.Errorf("unit suites must use their native Linux environment")
 		}
 	}
-	integration, err := parse(files["integration.yml"])
-	if err != nil {
-		return err
-	}
-	if err := resultGraph(integration); err != nil {
-		return err
-	}
 	for _, name := range []string{"integration", "ancillary", "benchmarks"} {
-		if workflowJobs(integration)[name].(map[string]any)["runs-on"] != "${{ format('{0}-latest', matrix.os) }}" {
+		if jobs[name].(map[string]any)["runs-on"] != "${{ format('{0}-latest', matrix.os) }}" {
 			return fmt.Errorf("integration must use its matrix OS")
 		}
 	}
-	return validateIntegrationUnion(workflowJobs(integration))
+	return validateIntegrationUnion(jobs)
 }
 
 func TestNewJobMustInfluenceResult(t *testing.T) {
-	files := workflows(t)
-	workflow, err := parse(files["go_build.yml"])
-	if err != nil {
-		t.Fatal(err)
-	}
+	workflow := readWorkflow(t)
 	jobs := workflowJobs(workflow)
 	jobs["future-check"] = map[string]any{"runs-on": "ubuntu-latest", "steps": []any{map[string]any{"run": "true"}}}
 	if resultGraph(workflow) == nil {

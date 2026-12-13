@@ -37,12 +37,9 @@ go test -count=1 ./...
 Последняя команда включает пакеты с зависимостью от ОС, сети и таймингов. Её
 успех не заменяет удалённую матрицу и race/integration варианты.
 
-Состав матриц и смысл обязательного результата описаны в
-[справке CI](../reference/ci-checks.md). Команды заданы в workflow-файлах.
-
-- [Go Build](../../.github/workflows/go_build.yml);
-- [unit-проверки](../../.github/workflows/ginkgo_test.yml);
-- [integration](../../.github/workflows/integration.yml).
+[Общий сценарий CI](../../.github/workflows/go_build.yml) задаёт команды
+сборки и проверок для каждой платформы.
+[Справка CI](../reference/ci-checks.md) описывает покрытие и условия слияния.
 
 Для изменения, которое должно попасть в `main`, проверяйте обязательный итоговый
 CI на актуальном SHA/merge candidate. Повтор отдельного случайно нестабильного job

@@ -27,11 +27,11 @@ defaults:
 
 jobs:
   build:
-    name: Source · Build compatibility
+    name: Build compatibility
     strategy:
       fail-fast: false
       matrix:
-        # The integration workflow owns both macOS compiler lanes.
+        # Both macOS builds run with their protocol checks below.
         os: [ "ubuntu-latest", "windows-latest" ]
         go: [ "1.26.0", "1.26.x" ]
     runs-on: ${{ matrix.os }}
@@ -47,7 +47,7 @@ jobs:
       run: go build -v ./...
 
   contract:
-    name: Delivery · Verification contract
+    name: CI rules
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -61,7 +61,7 @@ jobs:
       - run: go test -count=1 ./.ci
 
   security:
-    name: Source · Security and supply chain
+    name: Dependency and source security
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -122,7 +122,7 @@ jobs:
           PY
 
   govulncheck:
-    name: Source · Reachable vulnerabilities
+    name: Reachable vulnerabilities
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -140,21 +140,299 @@ jobs:
           (cd integrationtests/gomodvendor && go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...)
 
   ginkgo:
-    name: Transport · Protocol invariants
-    uses: ./.github/workflows/ginkgo_test.yml
+    name: QUIC handshake and package behavior (Go ${{ matrix.go }})
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.26.0", "1.26.x"]
+    runs-on: "ubuntu-latest"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go version
+
+      - name: Chrome handshake
+        run: go test -count=1 -timeout 45s -run TestChrome146_DifferentialAgainstRealChrome -v .
+      - name: Protocol, transport and packet behavior
+        env:
+          TIMESCALE_FACTOR: 10
+        run: go run github.com/onsi/ginkgo/v2/ginkgo -r -v -cover -randomize-all -randomize-suites -trace -skip-package integrationtests
 
   integration:
-    name: Transport · End-to-end compatibility
-    uses: ./.github/workflows/integration.yml
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: "ubuntu"
+            go: "1.26.0"
+            race: false
+            use32bit: false
+            mode: "v1"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.0"
+            race: false
+            use32bit: false
+            mode: "v2"
+            version: 2
+          - os: "ubuntu"
+            go: "1.26.0"
+            race: false
+            use32bit: false
+            mode: "gso"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.0"
+            race: false
+            use32bit: false
+            mode: "ecn"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+            mode: "v1"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+            mode: "v2"
+            version: 2
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+            mode: "gso"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+            mode: "ecn"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: true
+            use32bit: false
+            mode: "v1"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: true
+            use32bit: false
+            mode: "gso"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: true
+            mode: "v1"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: true
+            mode: "v2"
+            version: 2
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: true
+            mode: "gso"
+            version: 1
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: true
+            mode: "ecn"
+            version: 1
+          - os: "windows"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+            mode: "v1"
+            version: 1
+          - os: "windows"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+            mode: "v2"
+            version: 2
+    runs-on: ${{ format('{0}-latest', matrix.os) }}
+    timeout-minutes: 30
+    env:
+      DEBUG: false
+      TIMESCALE_FACTOR: 3
+      QUIC_CI_RACE: ${{ matrix.race }}
+      QUIC_CI_32BIT: ${{ matrix.use32bit }}
+      QUIC_CI_MODE: ${{ matrix.mode }}
+      QUIC_CI_VERSION: ${{ matrix.version }}
+    name: "Packet exchange and fallback (${{ matrix.os }}, Go ${{ matrix.go }}, ${{ matrix.mode == 'gso' && 'GSO disabled' || matrix.mode == 'ecn' && 'ECN disabled' || matrix.mode }}${{ matrix.race && ', race' || '' }}${{ matrix.use32bit && ', 32-bit' || '' }})"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go version
+      - name: Check packet exchange
+        run: bash ci/run-native-tests.sh self
+
+  ancillary:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: "ubuntu"
+            go: "1.26.0"
+            race: false
+            use32bit: false
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: true
+            use32bit: false
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: true
+          - os: "windows"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+    runs-on: ${{ format('{0}-latest', matrix.os) }}
+    timeout-minutes: 30
+    env:
+      DEBUG: false
+      TIMESCALE_FACTOR: 3
+      QUIC_CI_RACE: ${{ matrix.race }}
+      QUIC_CI_32BIT: ${{ matrix.use32bit }}
+    name: "Tools and version negotiation (${{ matrix.os }}, Go ${{ matrix.go }}${{ matrix.race && ', race' || '' }}${{ matrix.use32bit && ', 32-bit' || '' }})"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go version
+      - name: Check transport tools
+        run: bash ci/run-native-tests.sh tools
+      - name: Check version negotiation
+        run: bash ci/run-native-tests.sh versionnegotiation
+
+  benchmarks:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: "ubuntu"
+            go: "1.26.0"
+            race: false
+            use32bit: false
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+          - os: "ubuntu"
+            go: "1.26.x"
+            race: false
+            use32bit: true
+          - os: "windows"
+            go: "1.26.x"
+            race: false
+            use32bit: false
+    runs-on: ${{ format('{0}-latest', matrix.os) }}
+    timeout-minutes: 30
+    env:
+      DEBUG: false
+      TIMESCALE_FACTOR: 3
+      QUIC_CI_RACE: ${{ matrix.race }}
+      QUIC_CI_32BIT: ${{ matrix.use32bit }}
+    name: "Transport performance (${{ matrix.os }}, Go ${{ matrix.go }}${{ matrix.use32bit && ', 32-bit' || '' }})"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go version
+      - name: Measure transport performance
+        run: bash ci/run-native-tests.sh benchmarks
+
+  # Acquire one macOS runner at a time and reuse it across scenarios for that compiler.
+  macos:
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        include:
+          - go: "1.26.0"
+            integration: false
+          - go: "1.26.x"
+            integration: true
+    runs-on: macos-latest
+    timeout-minutes: 30
+    env:
+      DEBUG: false
+      TIMESCALE_FACTOR: 3
+      QUIC_CI_RACE: false
+      QUIC_CI_32BIT: false
+    name: "Build and protocol behavior (macOS, Go ${{ matrix.go }})"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        id: compiler
+        with:
+          go-version: ${{ matrix.go }}
+      - run: go version
+      - name: Build
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' }}
+        run: go build -v ./...
+      # A failed sibling must not skip the other independent cases. Preparation
+      # failure and workflow cancellation still stop every dependent command.
+      - name: Check QUIC v1
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
+        env:
+          QUIC_CI_MODE: v1
+          QUIC_CI_VERSION: 1
+        run: bash ci/run-native-tests.sh self
+      - name: Check QUIC v2
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
+        env:
+          QUIC_CI_MODE: v2
+          QUIC_CI_VERSION: 2
+        run: bash ci/run-native-tests.sh self
+      - name: Check transport tools
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
+        run: bash ci/run-native-tests.sh tools
+      - name: Check version negotiation
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
+        run: bash ci/run-native-tests.sh versionnegotiation
+      - name: Measure transport performance
+        if: ${{ !cancelled() && steps.compiler.outcome == 'success' && matrix.integration }}
+        run: bash ci/run-native-tests.sh benchmarks
 
   gate:
     name: CI
-    needs: [contract, build, ginkgo, integration, security, govulncheck]
+    needs: [contract, build, ginkgo, integration, ancillary, benchmarks, macos, security, govulncheck]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every native job
+      - name: Require all checks to pass
         shell: bash
         env:
           NEEDS_RESULTS: ${{ join(needs.*.result, ',') }}

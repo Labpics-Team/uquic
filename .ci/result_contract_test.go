@@ -1,10 +1,9 @@
 package ci
 
 import (
+	"slices"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 func TestCompleteResultExecutesOutcomePolicy(t *testing.T) {
@@ -12,111 +11,89 @@ func TestCompleteResultExecutesOutcomePolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, file := range []string{"go_build.yml", "integration.yml"} {
-		t.Run(file, func(t *testing.T) {
-			workflow, err := parse(workflows(t)[file])
-			if err != nil {
-				t.Fatal(err)
-			}
-			gate := workflowJobs(workflow)["gate"].(map[string]any)
-			script := ""
-			for _, raw := range workflowSteps(gate) {
-				step := raw.(map[string]any)
-				env, _ := step["env"].(map[string]any)
-				if env["NEEDS_RESULTS"] != nil {
-					script, _ = step["run"].(string)
-				}
-			}
-			for _, results := range []string{"success", "success,success", "success,success,success", "", "failure", "skipped", "neutral", "cancelled", "success,skipped", "success,", "success,,success", "success,success,failure"} {
-				_, err := runContractBash(bash, script, map[string]string{"NEEDS_RESULTS": results})
-				want := results != "" && !strings.Contains(results, ",,") && !strings.HasSuffix(results, ",")
-				for _, result := range strings.Split(results, ",") {
-					want = want && result == "success"
-				}
-				if (err == nil) != want {
-					t.Fatalf("result %q: %v", results, err)
-				}
-			}
-		})
+	workflow := readWorkflow(t)
+	gate := workflowJobs(workflow)["gate"].(map[string]any)
+	script := ""
+	for _, raw := range workflowSteps(gate) {
+		step := raw.(map[string]any)
+		env, _ := step["env"].(map[string]any)
+		if env["NEEDS_RESULTS"] != nil {
+			script, _ = step["run"].(string)
+		}
+	}
+	check := func(results string, want bool) {
+		t.Helper()
+		_, err := runContractBash(bash, script, map[string]string{"NEEDS_RESULTS": results})
+		if (err == nil) != want {
+			t.Fatalf("result %q: %v", results, err)
+		}
+	}
+	outcomes := slices.Repeat([]string{"success"}, len(dependencyNames(gate["needs"])))
+	check(strings.Join(outcomes, ","), true)
+	for i := range outcomes {
+		outcomes[i] = "failure"
+		check(strings.Join(outcomes, ","), false)
+		outcomes[i] = "success"
+	}
+	for _, results := range []string{"", "failure", "skipped", "neutral", "cancelled", "success,skipped", "success,", "success,,success"} {
+		check(results, false)
 	}
 }
 
 func TestResultAdmissionRunsAfterFailuresAndCancelsWithWorkflow(t *testing.T) {
-	for _, file := range []string{"go_build.yml", "integration.yml"} {
-		for _, tc := range []struct {
-			condition any
-			accepted  bool
-		}{
-			{"${{ !cancelled() }}", true},
-			{"!cancelled()", true},
-			{"${{ always() && ! cancelled() }}", true},
-			{"${{ !cancelled() && always() }}", true},
-			{"${{ always ( ) && ! cancelled ( ) }}", true},
-			{nil, false},
-			{true, false},
-			{"${{ always() }}", false},
-			{"${{ success() }}", false},
-			{"${{ !cancelled() && success() }}", false},
-			{"${{ !cancelled() || always() }}", false},
-			{"${{ !cancelled() && github.ref == 'refs/heads/main' }}", false},
-			{"${{ !cancelled()", false},
-			{"!cancelled() }}", false},
-			{"${{ !can celled() }}", false},
-		} {
-			files := workflows(t)
-			workflow, err := parse(files[file])
-			if err != nil {
-				t.Fatal(err)
-			}
-			workflowJobs(workflow)["gate"].(map[string]any)["if"] = tc.condition
-			files[file], err = yaml.Marshal(workflow)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := validate(files); (err == nil) != tc.accepted {
-				t.Fatalf("%s result admission %v: %v", file, tc.condition, err)
-			}
+	workflow := readWorkflow(t)
+	for _, tc := range []struct {
+		condition any
+		accepted  bool
+	}{
+		{"${{ !cancelled() }}", true},
+		{"!cancelled()", true},
+		{"${{ always() && ! cancelled() }}", true},
+		{"${{ !cancelled() && always() }}", true},
+		{"${{ always ( ) && ! cancelled ( ) }}", true},
+		{nil, false},
+		{true, false},
+		{"${{ always() }}", false},
+		{"${{ success() }}", false},
+		{"${{ !cancelled() && success() }}", false},
+		{"${{ !cancelled() || always() }}", false},
+		{"${{ !cancelled() && github.ref == 'refs/heads/main' }}", false},
+		{"${{ !cancelled()", false},
+		{"!cancelled() }}", false},
+		{"${{ !can celled() }}", false},
+	} {
+		workflowJobs(workflow)["gate"].(map[string]any)["if"] = tc.condition
+		if err := resultGraph(workflow); (err == nil) != tc.accepted {
+			t.Fatalf("result admission %v: %v", tc.condition, err)
 		}
 	}
 }
 
 func TestWorkflowPropertiesAllowEquivalentEdits(t *testing.T) {
-	files := workflows(t)
-	for file, raw := range files {
-		workflow, err := parse(raw)
-		if err != nil {
-			t.Fatal(err)
+	workflow := readWorkflow(t)
+	workflow["name"] = "Clearer purpose"
+	for name, raw := range workflowJobs(workflow) {
+		job := raw.(map[string]any)
+		if name != "gate" {
+			job["name"] = "Clearer purpose"
 		}
-		workflow["name"] = "Clearer purpose"
-		for name, raw := range workflowJobs(workflow) {
-			job := raw.(map[string]any)
-			if !(file == "go_build.yml" && name == "gate") {
-				job["name"] = "Clearer purpose"
-			}
-			job["timeout-minutes"] = 45
-			for _, raw := range workflowSteps(job) {
-				step := raw.(map[string]any)
-				step["name"] = "Clearer description"
-				if uses, ok := step["uses"].(string); ok {
-					action, _, _ := strings.Cut(uses, "@")
-					step["uses"] = action + "@" + strings.Repeat("a", 40)
-				}
+		job["timeout-minutes"] = 45
+		for _, raw := range workflowSteps(job) {
+			step := raw.(map[string]any)
+			step["name"] = "Clearer description"
+			if uses, ok := step["uses"].(string); ok {
+				action, _, _ := strings.Cut(uses, "@")
+				step["uses"] = action + "@" + strings.Repeat("a", 40)
 			}
 		}
-		encoded, err := yaml.Marshal(workflow)
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[file] = encoded
 	}
-	if err := validate(files); err != nil {
+	if err := validate(workflow); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestYAMLReusePreservesValueChecks(t *testing.T) {
-	files := workflows(t)
-	raw := strings.ReplaceAll(string(files["go_build.yml"]), "\r\n", "\n")
+	raw := strings.ReplaceAll(string(workflowSource(t, ciPath)), "\r\n", "\n")
 	replace := func(source, old, replacement string) string {
 		t.Helper()
 		changed := strings.Replace(source, old, replacement, 1)
@@ -125,23 +102,24 @@ func TestYAMLReusePreservesValueChecks(t *testing.T) {
 		}
 		return changed
 	}
-	raw = replace(raw, "name: ", "name: &title ")
-	raw = replace(raw, "    - name: Build", "    - name: *title")
-	files["go_build.yml"] = []byte(raw)
-	if err := validate(files); err != nil {
+	raw = replace(raw, "env:\n", "env:\n  CI_ALIAS_IGNORE: &ignored '${{ false }}'\n")
+	raw = replace(raw, "  build:\n", "  build:\n    continue-on-error: *ignored\n")
+	workflow, err := parse([]byte(raw))
+	if err != nil {
 		t.Fatal(err)
 	}
-	raw = replace(raw, "env:\n", "env:\n  CI_ALIAS_IGNORE: &ignored '${{ true }}'\n")
-	raw = replace(raw, "  build:\n", "  build:\n    continue-on-error: *ignored\n")
-	files["go_build.yml"] = []byte(raw)
-	workflow, err := parse(files["go_build.yml"])
+	if err := validate(workflow); err != nil {
+		t.Fatal(err)
+	}
+	raw = replace(raw, "&ignored '${{ false }}'", "&ignored '${{ true }}'")
+	workflow, err = parse([]byte(raw))
 	if err != nil {
 		t.Fatalf("alias scenario must be valid YAML: %v", err)
 	}
 	if workflowJobs(workflow)["build"].(map[string]any)["continue-on-error"] != "${{ true }}" {
 		t.Fatal("alias did not resolve to ignored failure")
 	}
-	if validate(files) == nil {
+	if validate(workflow) == nil {
 		t.Fatal("ignored failure through alias accepted")
 	}
 }
@@ -154,16 +132,14 @@ func TestRequiredWorkCannotBeSkippedOrIgnored(t *testing.T) {
 	}{
 		{"checkout skipped", "build", "actions/checkout@", "if", false, false},
 		{"compiler skipped", "build", "actions/setup-go@", "if", false, false},
+		{"unit suites skipped", "ginkgo", "", "if", true, false},
+		{"packet tests ignored", "integration", "", "continue-on-error", true, true},
 		{"scanner skipped", "security", "", "if", false, false},
 		{"scanner failure ignored", "security", "", "continue-on-error", true, "${{ true }}"},
 		{"checkout failure ignored", "build", "actions/checkout@", "continue-on-error", false, "${{ true }}"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			files := workflows(t)
-			workflow, err := parse(files["go_build.yml"])
-			if err != nil {
-				t.Fatal(err)
-			}
+			workflow := readWorkflow(t)
 			job := workflowJobs(workflow)[tc.job].(map[string]any)
 			if tc.jobLevel {
 				job[tc.field] = tc.value
@@ -176,20 +152,12 @@ func TestRequiredWorkCannotBeSkippedOrIgnored(t *testing.T) {
 					}
 				}
 			}
-			files["go_build.yml"], err = yaml.Marshal(workflow)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if validate(files) == nil {
+			if validate(workflow) == nil {
 				t.Fatal("required work was skipped or its failure suppressed")
 			}
 		})
 	}
-	files := workflows(t)
-	workflow, err := parse(files["go_build.yml"])
-	if err != nil {
-		t.Fatal(err)
-	}
+	workflow := readWorkflow(t)
 	for _, name := range []string{"build", "security"} {
 		job := workflowJobs(workflow)[name].(map[string]any)
 		job["continue-on-error"] = "${{ false }}"
@@ -202,11 +170,7 @@ func TestRequiredWorkCannotBeSkippedOrIgnored(t *testing.T) {
 			"run": "printf 'runner diagnostics\\n'", "if": "runner.debug == '1'", "continue-on-error": "${{ true }}",
 		})
 	}
-	files["go_build.yml"], err = yaml.Marshal(workflow)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := validate(files); err != nil {
+	if err := validate(workflow); err != nil {
 		t.Fatalf("lawful success admission or optional diagnostics rejected: %v", err)
 	}
 }
