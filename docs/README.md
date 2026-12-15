@@ -1,8 +1,5 @@
 # Документация uQUIC
 
-Страницы разделены по задаче читателя. Индекс не является доказательством
-полноты API: точные сигнатуры принадлежат исходникам и `go doc`.
-
 ## Обучение
 
 - [Первый профиль без внешней сети](tutorial/first-profile.md) — короткий путь от
@@ -26,7 +23,7 @@
 ## Объяснения
 
 - [Что доказывает сохранённый browser evidence](explanation/browser-evidence.md).
-- [Граница интеграции Ametyst](explanation/integration-boundary.md).
+- [Какую версию получает приложение](explanation/integration-boundary.md).
 - [Границы гарантий](explanation/guarantees.md).
 
 Старый смешанный документ `docs/ametyst-integration.md` сохранён только как
