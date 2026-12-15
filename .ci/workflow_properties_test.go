@@ -215,9 +215,8 @@ func validate(root map[string]any) error {
 			return fmt.Errorf("%s must run without exclusions", event)
 		}
 	}
-	push, _ := on["push"].(map[string]any)
-	if !slices.Contains(dependencyNames(push["branches"]), "main") || push["paths"] != nil || push["paths-ignore"] != nil {
-		return fmt.Errorf("main push must evaluate the complete graph")
+	if _, exists := on["push"]; exists {
+		return fmt.Errorf("CI must not repeat the required merge-queue graph on push")
 	}
 	concurrency, _ := root["concurrency"].(map[string]any)
 	if concurrency["group"] != "${{ github.workflow }}-${{ github.repository }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}" || concurrency["cancel-in-progress"] != "${{ github.event_name == 'pull_request' }}" {
