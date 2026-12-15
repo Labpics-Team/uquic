@@ -25,6 +25,3 @@
 - [Что доказывает сохранённый browser evidence](explanation/browser-evidence.md).
 - [Какую версию получает приложение](explanation/integration-boundary.md).
 - [Границы гарантий](explanation/guarantees.md).
-
-Старый смешанный документ `docs/ametyst-integration.md` сохранён только как
-redirect к этим страницам, чтобы существующие ссылки не становились битым путём.
