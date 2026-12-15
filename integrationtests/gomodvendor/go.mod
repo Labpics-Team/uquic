@@ -14,7 +14,7 @@ require (
 	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/onsi/ginkgo/v2 v2.35.0 // indirect
 	github.com/quic-go/qpack v0.5.1 // indirect
-	github.com/refraction-networking/clienthellod v0.5.0-alpha2 // indirect
+	github.com/refraction-networking/clienthellod v0.5.0-alpha3 // indirect
 	github.com/refraction-networking/utls v1.8.3-0.20260924070827-6af385813fd8 // indirect
 	go.uber.org/mock v0.6.0 // indirect
 	golang.org/x/crypto v0.60.0 // indirect
